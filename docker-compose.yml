@@ -1,0 +1,97 @@
+version: '3.8'
+
+services:
+  # Database PostgreSQL
+  postgres:
+    image: postgres:15-alpine
+    container_name: gestionale_postgres
+    environment:
+      POSTGRES_DB: gestionale_attrezzature
+      POSTGRES_USER: gestionale_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secure_password_123}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/database/schema.sql:/docker-entrypoint-initdb.d/schema.sql
+    ports:
+      - "5432:5432"
+    networks:
+      - gestionale_network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gestionale_user -d gestionale_attrezzature"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Backend Node.js
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: gestionale_backend
+    environment:
+      NODE_ENV: production
+      PORT: 5000
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: gestionale_attrezzature
+      DB_USER: gestionale_user
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-secure_password_123}
+      JWT_SECRET: ${JWT_SECRET:-your_super_secret_jwt_key_here_change_in_production}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-your_super_secret_refresh_key_here_change_in_production}
+    ports:
+      - "5000:5000"
+    networks:
+      - gestionale_network
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Frontend React con Nginx
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: gestionale_frontend
+    ports:
+      - "80:80"
+      - "443:443"
+    networks:
+      - gestionale_network
+    depends_on:
+      - backend
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Redis per caching (opzionale)
+  redis:
+    image: redis:7-alpine
+    container_name: gestionale_redis
+    ports:
+      - "6379:6379"
+    networks:
+      - gestionale_network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  postgres_data:
+    driver: local
+
+networks:
+  gestionale_network:
+    driver: bridge
